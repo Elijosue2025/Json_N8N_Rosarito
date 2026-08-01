@@ -1,0 +1,757 @@
+{
+  "name": "Centro Acopio - Crear Socio (CORREGIDO)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "entrega-manual-leche",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "1. Webhook - Entrega Leche (AppSmith)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -720,
+        80
+      ],
+      "id": "c1a706a7-e587-4c33-86e7-40f9b1d7ad62",
+      "webhookId": "605b8202-2d6c-4800-bfdb-de2303df7145"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body ?? $input.first().json;\n\nconst fkSocio = body.fkSocio;\nconst elLitros = body.elLitros;\n\n// 1. Obtener la fecha y hora actuales en tiempo real\nconst ahora = new Date();\n\n// Formato de fecha YYYY-MM-DD\nconst elFecha = body.elFecha \n  ? String(body.elFecha).split('T')[0] \n  : ahora.toISOString().split('T')[0];\n\n// Formato de hora exacta HH:mm:ss local\nconst horaExacta = ahora.toTimeString().split(' ')[0]; // Ejemplo: \"09:54:12\"\n\n// 2. Determinar turno dinámicamente según la hora actual si no viene enviado\nlet elTurno = body.elTurno;\nif (!elTurno) {\n  elTurno = ahora.getHours() < 12 ? 'Mañana' : 'Tarde';\n}\n\n// 3. Asignar la hora exacta del momento si no viene especificada\nconst elHora = body.elHora || horaExacta;\n\nconst elObservaciones = body.elObservaciones || 'Registro manual AppSmith';\nconst fkEntregaTanquero = body.fkEntregaTanquero ?? null;\n\n// 4. Validaciones\nconst errores = [];\nif (!fkSocio) errores.push('fkSocio es requerido');\nif (elLitros === undefined || elLitros === null || isNaN(Number(elLitros)) || Number(elLitros) <= 0) {\n  errores.push('elLitros debe ser un número mayor a 0');\n}\nif (elTurno !== 'Mañana' && elTurno !== 'Tarde') {\n  errores.push(\"elTurno debe ser 'Mañana' o 'Tarde'\");\n}\n\nreturn [{\n  json: {\n    valido: errores.length === 0,\n    errores,\n    fkSocio: Number(fkSocio),\n    elFecha,\n    elHora,\n    elTurno,\n    elLitros: Number(elLitros),\n    fkEntregaTanquero,\n    elObservaciones\n  }\n}];"
+      },
+      "name": "2. Validar Datos Entrega",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        80
+      ],
+      "id": "19497f2e-87c4-412e-aa4e-441c650afe1b"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "3. IF - Datos Válidos",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        80
+      ],
+      "id": "ba602e3a-b48b-4f05-8f08-ddae51e922d7"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"exito\": false, \"errores\": $json.errores } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "name": "4. Respuesta Error Validación",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -240,
+        240
+      ],
+      "id": "493c4099-30f6-4f81-a9c7-beb65218b282"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5189/api/EntregaLeche",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  \"pkEntregaLeche\": 0,\n  \"fkSocio\": $json.fkSocio,\n  \"socioNombreCompleto\": \"\",\n  \"elFecha\": $json.elFecha,\n  \"elHora\": $json.elHora,\n  \"elTurno\": $json.elTurno,\n  \"elLitros\": $json.elLitros,\n  \"fkEntregaTanquero\": $json.fkEntregaTanquero,\n  \"elObservaciones\": $json.elObservaciones || \"\"\n}) }}",
+        "options": {
+          "allowUnauthorizedCerts": true,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "name": "5. POST Entrega Leche (.NET)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "d918a2c4-bf1a-480e-90a2-47084cd9b49f"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot8541921967:AAHMLbrRYHRdn0MF60tHanoehOInnolY3Z4/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"chat_id\": \"7261547510\",\n  \"text\": \"El socio n°{{ $('2. Validar Datos Entrega').item.json.fkSocio }} entrego {{ $('2. Validar Datos Entrega').item.json.elLitros }} litros el {{ $('2. Validar Datos Entrega').item.json.elFecha }} a las {{ $('2. Validar Datos Entrega').item.json.elHora }}\"\n}",
+        "options": {}
+      },
+      "name": "6. Telegram - Notificar Leche",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        240,
+        0
+      ],
+      "id": "5ec0534e-becf-4ee0-af2b-3284b2afcc7b"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"exito\": true, \"mensaje\": \"Entrega registrada con éxito\" } }}",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "name": "7. Respuesta OK Entrega",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        0
+      ],
+      "id": "8058127c-99ee-40be-8997-1a12d10444c6"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "nueva-solicitud-insumos",
+        "options": {}
+      },
+      "name": "8. Webhook - Solicitud Insumos (AppSmith)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -720,
+        480
+      ],
+      "id": "29e8d24d-f14a-4e74-82ca-ab8f6a8840b3",
+      "webhookId": "f1a39fdc-4568-46fa-9228-794f64615963"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:3000/api/solicitudes-insumos",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  \"fk_socio\": $json.body.fk_socio,\n  \"si_monto\": $json.body.si_monto,\n  \"si_descripcion\": $json.body.si_descripcion || \"Solicitud desde AppSmith\",\n  \"si_numero_cuotas\": $json.body.si_numero_cuotas,\n  \"si_quincenas_gracia\": $json.body.si_quincenas_gracia,\n  \"si_estado\": \"Pendiente\"\n}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "name": "9. POST Solicitud Insumos (Node)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -480,
+        480
+      ],
+      "id": "939e9d95-66e2-40a2-9dfb-c979b080553b"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || $json;\n\n// IMPORTANTE: Obtenemos el ID generado por el Nodo 9\nconst idSolicitud = $('9. POST Solicitud Insumos (Node)').first().json.pk_solicitudesinsumos;\n\nconst montoTotal = Number(body.si_monto);\nconst numCuotas = Number(body.si_numero_cuotas || 1);\nconst valorCuota = Number((montoTotal / numCuotas).toFixed(2));\n\nlet cuotas = [];\nlet fechaBase = new Date();\n\nfor (let i = 1; i <= numCuotas; i++) {\n  let fechaPago = new Date(fechaBase);\n  fechaPago.setDate(fechaPago.getDate() + (i * 15));\n\n  cuotas.push({\n    fk_solicitudinsumos: idSolicitud, // <--- Conectado al ID de la solicitud guardada\n    cu_numero: i,\n    cu_monto: valorCuota,\n    cu_quincena_programada: fechaPago.toISOString().split('T')[0],\n    cu_estado: 'Pendiente'\n  });\n}\n\nreturn cuotas.map(c => ({ json: c }));"
+      },
+      "name": "10. Calcular Cuotas e Itinerario",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        480
+      ],
+      "id": "855b847c-9d50-429f-92ac-639ccb6e8d22"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "name": "11. Loop Cuotas",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        0,
+        480
+      ],
+      "id": "79b8056a-ff04-4bdc-9fd4-d313a1643560"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:3000/api/cuotas-insumos",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"fk_solicitudinsumos\": {{ $('9. POST Solicitud Insumos (Node)').item.json.pk_solicitudesinsumos }},\n  \"cu_numero\": {{ $json.cu_numero }},\n  \"cu_monto\": {{ $json.cu_monto }},\n  \"cu_quincena_programada\": \"{{ $json.cu_quincena_programada }}\",\n  \"cu_estado\": \"{{ $json.cu_estado }}\"\n}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "name": "12. POST Cuota Insumos (Node)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        240,
+        400
+      ],
+      "id": "49689d65-26d2-4a77-9699-93009db7f0e7"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot8541921967:AAHMLbrRYHRdn0MF60tHanoehOInnolY3Z4/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"chat_id\": \"7261547510\",\n  \"text\": \"Socio n°{{ $('9. POST Solicitud Insumos (Node)').item.json.fk_socio }} valor de insumos {{ $('9. POST Solicitud Insumos (Node)').item.json.si_monto }}$ fecha y hora {{ $now.format('YYYY-MM-DD HH:mm') }} descuento programado para la proxima quincena\"\n}",
+        "options": {}
+      },
+      "name": "13. Telegram - Notificar Insumos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        672
+      ],
+      "id": "25155f6d-c436-40f2-bdb8-88cf6c125e3b"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {}
+          ]
+        }
+      },
+      "name": "14. Trigger Quincenal (1 y 15, 08:00 AM)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -720,
+        880
+      ],
+      "id": "a2e85761-0fa4-4eaf-abe1-83c9306e1c7f"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:3000/api/cuotas-insumos",
+        "options": {}
+      },
+      "name": "15. GET Cuotas Pendientes (Node)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -480,
+        880
+      ],
+      "id": "196aa503-e0c7-4313-a270-3678ec958a0e"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:3000/api/solicitudes-insumos",
+        "options": {}
+      },
+      "name": "16. GET Solicitudes Insumos (Node)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -240,
+        880
+      ],
+      "id": "130dda7e-0184-43da-9f45-9952e3da291a"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Obtener la lista de cuotas e insumos/solicitudes\nconst cuotas = $('15. GET Cuotas Pendientes (Node)').all().map(i => i.json);\nconst solicitudes = $input.all().map(i => i.json);\n\n// 2. Mapear qué solicitud pertenece a qué socio\nconst mapaSolicitudSocio = {};\nsolicitudes.forEach(s => {\n  mapaSolicitudSocio[s.pk_solicitudesinsumos] = s.fk_socio;\n});\n\nconst bySocio = {};\n\n// 3. Agrupar los descuentos pendientes por cada socio\ncuotas.forEach(c => {\n  // Para la demostración: cobramos TODAS las cuotas que estén en estado 'Pendiente'\n  if (c.cu_estado !== 'Pendiente') return;\n\n  const fkSocio = mapaSolicitudSocio[c.fk_solicitudinsumos];\n  if (!fkSocio) return;\n\n  if (!bySocio[fkSocio]) {\n    bySocio[fkSocio] = { \n      montoInsumos: 0, \n      cuotas: [] \n    };\n  }\n\n  // Sumar el monto de la cuota (convertido a número float)\n  bySocio[fkSocio].montoInsumos += parseFloat(c.cu_monto || 0);\n  bySocio[fkSocio].cuotas.push(c);\n});\n\n// Devuelve los datos listos para el nodo de liquidación/Telegram\nreturn [{ json: { bySocio } }];"
+      },
+      "name": "17. Agrupar Descuentos por Socio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        880
+      ],
+      "id": "6c130f10-313b-4bab-85c5-81234318c70f"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:5189/api/Socios",
+        "options": {
+          "allowUnauthorizedCerts": true
+        }
+      },
+      "name": "18. GET Socios Activos (.NET)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        240,
+        880
+      ],
+      "id": "67a8e10d-5dc2-47d7-8df4-3a1835c9814c"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "name": "19. Loop Socios Liquidación",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        480,
+        880
+      ],
+      "id": "5601868d-9dbd-4eef-b462-9ae567f6a30f"
+    },
+    {
+      "parameters": {
+        "jsCode": "function formatDate(d) {\n  return d.toISOString().split('T')[0];\n}\n\nfunction calcularPeriodo() {\n  const hoy = new Date();\n  const dia = hoy.getDate();\n  let inicio, fin;\n\n  if (dia <= 15) {\n    inicio = new Date(hoy.getFullYear(), hoy.getMonth(), 1);\n    fin = new Date(hoy.getFullYear(), hoy.getMonth(), 15);\n  } else {\n    inicio = new Date(hoy.getFullYear(), hoy.getMonth(), 16);\n    fin = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0);\n  }\n\n  return {\n    periodoInicio: formatDate(inicio),\n    periodoFin: formatDate(fin)\n  };\n}\n\nconst socio = $json;\nconst mapa = $('17. Agrupar Descuentos por Socio').first().json.bySocio;\nconst infoInsumos = mapa[String(socio.pkSocio)] || { montoInsumos: 0, cuotas: [] };\nconst periodo = calcularPeriodo();\n\nreturn [{\n  json: {\n    fkSocio: socio.pkSocio,\n    socioNombreCompleto: `${socio.soNombre || ''} ${socio.soApellido || ''}`.trim(),\n    montoInsumosSolicitados: infoInsumos.montoInsumos || 0,\n    cuotasAPagar: infoInsumos.cuotas,\n    periodoInicio: periodo.periodoInicio,\n    periodoFin: periodo.periodoFin\n  }\n}];"
+      },
+      "name": "20. Preparar Payload Liquidación",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        880
+      ],
+      "id": "f2660a44-2776-49bf-835e-07a03a39e803"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5189/api/PagoQuincenal/generar-liquidacion",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  \"fkSocio\": $json.fkSocio,\n  \"periodoInicio\": $json.periodoInicio,\n  \"periodoFin\": $json.periodoFin,\n  \"montoInsumos\": $json.descuentoAplicado,\n  \"observaciones\": \"Liquidación quincenal automatizada\"\n}) }}",
+        "options": {
+          "allowUnauthorizedCerts": true,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "name": "21. POST Liquidación (.NET)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        960,
+        880
+      ],
+      "id": "82e06b21-1abf-4d5c-9e53-e1bb81115a37"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot8541921967:AAHMLbrRYHRdn0MF60tHanoehOInnolY3Z4/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  \"chat_id\": \"7261547510\",\n  \"text\": `📢 *LIQUIDACIÓN DE LECHE PROCESADA*\n\n👤 *Socio N°:* ${$json.fkSocio} - ${$json.socioNombreCompleto}\n📅 *Periodo:* ${$json.pqPeriodoInicio ? $json.pqPeriodoInicio.split('T')[0] : ''} al ${$json.pqPeriodoFin ? $json.pqPeriodoFin.split('T')[0] : ''}\n\n🥛 *Litros Entregados:* ${$json.totalLitrosCalculado || 0} Lts\n💵 *Ingreso Leche:* $${($json.pqMontoLeche || 0).toFixed(2)}\n🛒 *Descuento Insumos:* $${($json.pqMontoInsumos || 0).toFixed(2)}\n\n💵 *TOTAL A PAGAR (NETO):* $${($json.pqMontoNeto || 0).toFixed(2)}`,\n  \"parse_mode\": \"Markdown\"\n}) }}",
+        "options": {}
+      },
+      "name": "22. Telegram - Notificar Liquidación",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1200,
+        880
+      ],
+      "id": "0af79601-ee29-4de8-bfe0-5686545fa158"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        112,
+        624
+      ],
+      "id": "93f4c81f-51b3-4936-a935-80e90f893216",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "guardar-socio",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "1. Webhook - Crear Socio (AppSmith)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -640,
+        -192
+      ],
+      "id": "24c298c3-df6f-4a51-9d6d-66e59bb7102c",
+      "webhookId": "ffe479a3-49a6-4309-a947-622e4dbbb3a8",
+      "notesInFlow": false,
+      "retryOnFail": false,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5189/api/Socios",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "=={{ \n  {\n    \"pkSocio\": 0,\n    \"soNombre\": $json.body.soNombre || \"\",\n    \"soApellido\": $json.body.soApellido || \"\",\n    \"soNumero\": String($json.body.soCedula || \"\"),\n    \"soCedula\": String($json.body.soCedula || \"\"),\n    \"soTelefono\": String($json.body.soTelefono || \"\"),\n    \"soDireccion\": $json.body.soDireccion || \"Centro de Acopio\",\n    \"soFechaRegistro\": new Date().toISOString(),\n    \"soActivo\": true\n  }\n}}",
+        "options": {
+          "allowUnauthorizedCerts": true
+        }
+      },
+      "name": "2. POST - Crear Socio (.NET)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -384,
+        -192
+      ],
+      "id": "649ea528-6985-4bc1-b04f-29c6d619e69c"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/bot8541921967:AAHMLbrRYHRdn0MF60tHanoehOInnolY3Z4/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  \"chat_id\": \"7261547510\",\n  \"text\": `👤 NUEVO SOCIO REGISTRADO\\n\\n• Nombre: ${$('1. Webhook - Crear Socio (AppSmith)').item.json.body.soNombre} ${$('1. Webhook - Crear Socio (AppSmith)').item.json.body.soApellido}\\n• Cédula/N°: ${$('1. Webhook - Crear Socio (AppSmith)').item.json.body.soCedula}\\n• Teléfono: ${$('1. Webhook - Crear Socio (AppSmith)').item.json.body.soTelefono || 'N/A'}\\n\\n📅 Fecha: ${$now.format('YYYY-MM-DD HH:mm')}`,\n  \"parse_mode\": \"Markdown\"\n}) }}",
+        "options": {}
+      },
+      "name": "3. Telegram - Notificar Socio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -144,
+        -192
+      ],
+      "id": "0d51ab8d-79d0-44f9-901a-7cbef70606a3"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"exito\": true, \"mensaje\": \"Socio creado y notificado con éxito\", \"datos\": $json } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "name": "4. Respuesta OK a AppSmith",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        112,
+        -192
+      ],
+      "id": "f8f9db2b-4f34-42ee-95b1-2f634ca7a68d"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "1. Webhook - Entrega Leche (AppSmith)": {
+      "main": [
+        [
+          {
+            "node": "2. Validar Datos Entrega",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Validar Datos Entrega": {
+      "main": [
+        [
+          {
+            "node": "3. IF - Datos Válidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. IF - Datos Válidos": {
+      "main": [
+        [
+          {
+            "node": "5. POST Entrega Leche (.NET)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "4. Respuesta Error Validación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5. POST Entrega Leche (.NET)": {
+      "main": [
+        [
+          {
+            "node": "6. Telegram - Notificar Leche",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6. Telegram - Notificar Leche": {
+      "main": [
+        [
+          {
+            "node": "7. Respuesta OK Entrega",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8. Webhook - Solicitud Insumos (AppSmith)": {
+      "main": [
+        [
+          {
+            "node": "9. POST Solicitud Insumos (Node)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9. POST Solicitud Insumos (Node)": {
+      "main": [
+        [
+          {
+            "node": "10. Calcular Cuotas e Itinerario",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10. Calcular Cuotas e Itinerario": {
+      "main": [
+        [
+          {
+            "node": "11. Loop Cuotas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11. Loop Cuotas": {
+      "main": [
+        [
+          {
+            "node": "13. Telegram - Notificar Insumos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "12. POST Cuota Insumos (Node)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12. POST Cuota Insumos (Node)": {
+      "main": [
+        [
+          {
+            "node": "11. Loop Cuotas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "14. Trigger Quincenal (1 y 15, 08:00 AM)": {
+      "main": [
+        [
+          {
+            "node": "15. GET Cuotas Pendientes (Node)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "15. GET Cuotas Pendientes (Node)": {
+      "main": [
+        [
+          {
+            "node": "16. GET Solicitudes Insumos (Node)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "16. GET Solicitudes Insumos (Node)": {
+      "main": [
+        [
+          {
+            "node": "17. Agrupar Descuentos por Socio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "17. Agrupar Descuentos por Socio": {
+      "main": [
+        [
+          {
+            "node": "18. GET Socios Activos (.NET)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "18. GET Socios Activos (.NET)": {
+      "main": [
+        [
+          {
+            "node": "19. Loop Socios Liquidación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "19. Loop Socios Liquidación": {
+      "main": [
+        [],
+        [
+          {
+            "node": "20. Preparar Payload Liquidación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "20. Preparar Payload Liquidación": {
+      "main": [
+        [
+          {
+            "node": "21. POST Liquidación (.NET)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "21. POST Liquidación (.NET)": {
+      "main": [
+        [
+          {
+            "node": "22. Telegram - Notificar Liquidación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "22. Telegram - Notificar Liquidación": {
+      "main": [
+        [
+          {
+            "node": "19. Loop Socios Liquidación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1. Webhook - Crear Socio (AppSmith)": {
+      "main": [
+        [
+          {
+            "node": "2. POST - Crear Socio (.NET)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. POST - Crear Socio (.NET)": {
+      "main": [
+        [
+          {
+            "node": "3. Telegram - Notificar Socio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Telegram - Notificar Socio": {
+      "main": [
+        [
+          {
+            "node": "4. Respuesta OK a AppSmith",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "6d3d47c8-0315-4348-8cd1-074d70f0bf32",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "4056bdabbcb062bb0fac45b1ae4dc2839c045c182f5fe546d5e83c772c8eb498"
+  },
+  "nodeGroups": [],
+  "id": "sJBRCN8e2l1FpIpr",
+  "tags": []
+}
